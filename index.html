@@ -457,6 +457,24 @@ button {
 
 /* CATEGORY PAGE */
 
+.card-visual.theme-football {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 125' preserveAspectRatio='none'%3E%3Cg fill='none' stroke='rgba(255,255,255,.35)' stroke-width='2'%3E%3Crect x='8' y='8' width='284' height='109'/%3E%3Cline x1='150' y1='8' x2='150' y2='117'/%3E%3Ccircle cx='150' cy='62.5' r='20'/%3E%3Crect x='8' y='35' width='36' height='55'/%3E%3Crect x='256' y='35' width='36' height='55'/%3E%3C/g%3E%3C/svg%3E") center/100% 100% no-repeat,
+    repeating-linear-gradient(90deg,#1f7a3f 0 30px,#238845 30px 60px);
+  color: rgba(255,255,255,.92);
+  text-shadow: 0 2px 6px rgba(0,0,0,.35);
+}
+
+.card-visual.theme-sports {
+  background: linear-gradient(135deg,#d9480f,#f08c00);
+  color: rgba(255,255,255,.92);
+}
+
+.card-visual.theme-finance {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 125' preserveAspectRatio='none'%3E%3Cg fill='none' stroke-width='3'%3E%3Cpolyline stroke='rgba(255,255,255,.45)' points='0,100 40,85 80,92 120,60 160,70 200,40 240,52 300,20'/%3E%3C/g%3E%3Cg stroke='rgba(255,255,255,.12)'%3E%3Cline x1='0' y1='31' x2='300' y2='31'/%3E%3Cline x1='0' y1='62' x2='300' y2='62'/%3E%3Cline x1='0' y1='93' x2='300' y2='93'/%3E%3C/g%3E%3C/svg%3E") center/100% 100% no-repeat,
+    linear-gradient(135deg,#0b3d66,#1769aa);
+  color: rgba(255,255,255,.92);
+}
+
 .card-image {
   background-size: cover;
   background-position: center;
@@ -1160,12 +1178,13 @@ function renderArticles() {
   displayedArticles = filterArticles();
   visibleCount = 12;
 
-  // Tin lớn ưu tiên bài có ảnh trong 8 tin mới nhất
-  const imageIndex = displayedArticles.slice(0, 8).findIndex(a => a.image);
-  if (imageIndex > 0) {
-    const [withImage] = displayedArticles.splice(imageIndex, 1);
-    displayedArticles.unshift(withImage);
-  }
+  // Ưu tiên tin có ảnh trong 48 giờ qua lên đầu (vẫn giữ thứ tự mới nhất)
+  const recent = Date.now() - 48 * 3600 * 1000;
+  const isRecentWithImage = a => a.image && (a.timestamp || 0) > recent;
+  displayedArticles = [
+    ...displayedArticles.filter(isRecentWithImage),
+    ...displayedArticles.filter(a => !isRecentWithImage(a))
+  ];
 
   const articles = displayedArticles;
 
@@ -1244,7 +1263,7 @@ function renderGrid() {
 
         ${article.image
           ? `<div class="card-visual card-image" style="background-image:url(&quot;${safeUrl(article.image)}&quot;),linear-gradient(135deg,#233d60,#496a8d)"></div>`
-          : `<div class="card-visual">${escapeHTML(CATEGORY_ICONS[currentCategory] || "NEWS")}</div>`}
+          : `<div class="card-visual ${visualTheme(currentCategory)}">${escapeHTML(CATEGORY_ICONS[currentCategory] || "NEWS")}</div>`}
 
         <div class="card-body">
 
@@ -1269,6 +1288,15 @@ function renderGrid() {
   const hasMore = visibleCount + 4 < displayedArticles.length;
 
   $("loadMore").style.display = hasMore ? "inline-block" : "none";
+}
+
+// Hình nền mặc định cho tin không có ảnh
+function visualTheme(category) {
+  const group = PARENT_GROUPS[category] || category;
+  if (group === "football") return "theme-football";
+  if (group === "sports") return "theme-sports";
+  if (group === "finance") return "theme-finance";
+  return "theme-news";
 }
 
 function renderSidebar(articles) {
