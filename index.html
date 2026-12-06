@@ -492,6 +492,14 @@ button {
   margin-bottom: 12px;
 }
 
+/* Màn hình lớn: cho menu con hiện ra ngoài thanh menu
+   (overflow-x: auto làm menu con bị cắt mất) */
+@media(min-width:901px) {
+  .nav-inner {
+    overflow: visible;
+  }
+}
+
 .subcategories {
   display: flex;
   flex-wrap: wrap;
@@ -1355,12 +1363,78 @@ function setCategory(category, filter = "") {
     setActiveNavigation(parent);
   }
 
-  $("categoryPanel").classList.remove("show");
+  renderSubcategories(category, filter);
 
   loadNews(category);
 
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
+
+/* =========================
+   THANH CHUYÊN MỤC CON
+   (dùng được trên điện thoại, nơi menu thả xuống không hiện khi chạm)
+========================= */
+
+const PARENT_GROUPS = {
+  vn:"football", epl:"football", laliga:"football",
+  seriea:"football", bundesliga:"football", ligue1:"football",
+  ucl:"football", uel:"football", uecl:"football",
+  worldcup:"football", euro:"football", transfer:"football",
+  tennis:"sports", basketball:"sports", badminton:"sports",
+  economy:"finance", stock:"finance", banking:"finance",
+  realestate:"finance",
+  football:"football", sports:"sports", news:"news", finance:"finance"
+};
+
+function renderSubcategories(category, filter = "") {
+  const group = PARENT_GROUPS[category];
+  const panel = $("categoryPanel");
+
+  const navLink = group &&
+    document.querySelector(`.nav-link[data-category="${group}"]`);
+  const dropdown = navLink &&
+    navLink.parentElement.querySelector(".dropdown");
+
+  if (!dropdown) {
+    panel.classList.remove("show");
+    return;
+  }
+
+  $("categoryTitle").textContent = CATEGORY_NAMES[group];
+
+  const items = [];
+
+  // Nút xem tất cả của nhóm (nếu menu con chưa có)
+  if (!dropdown.querySelector(`[data-category="${group}"]:not([data-filter])`)) {
+    items.push({ category: group, filter: "", label: "Tất cả" });
+  }
+
+  dropdown.querySelectorAll("button").forEach(button => {
+    items.push({
+      category: button.dataset.category,
+      filter: button.dataset.filter || "",
+      label: button.textContent.trim()
+    });
+  });
+
+  $("subcategories").innerHTML = items.map(item => `
+    <button type="button"
+      class="${item.category === category && item.filter === filter ? "active" : ""}"
+      data-sub-category="${escapeHTML(item.category)}"
+      data-sub-filter="${escapeHTML(item.filter)}">
+      ${escapeHTML(item.label)}
+    </button>
+  `).join("");
+
+  panel.classList.add("show");
+}
+
+$("subcategories").addEventListener("click", event => {
+  const button = event.target.closest("button[data-sub-category]");
+  if (!button) return;
+
+  setCategory(button.dataset.subCategory, button.dataset.subFilter || "");
+});
 
 /* =========================
    SỰ KIỆN CLICK MENU
