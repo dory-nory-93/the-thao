@@ -74,7 +74,10 @@ const FEEDS = {
 // Nguồn nào lỗi sẽ được bỏ qua, không ảnh hưởng nguồn khác.
 const SPORT_FEEDS = [
   "https://vnexpress.net/rss/the-thao.rss",
-  "https://vnexpress.net/rss/bong-da.rss",
+  "https://vietnamnet.vn/rss/the-thao.rss",
+  "https://vietnamnet.vn/rss/the-thao/bong-da-quoc-te.rss",
+  "https://vietnamnet.vn/rss/the-thao/bong-da-viet-nam.rss",
+  "https://vov.vn/rss/the-thao.rss",
   "https://tuoitre.vn/rss/the-thao.rss",
   "https://thanhnien.vn/rss/the-thao.rss",
   "https://dantri.com.vn/rss/the-thao.rss",
@@ -84,6 +87,7 @@ const SPORT_FEEDS = [
 
 const FINANCE_FEEDS = [
   "https://vnexpress.net/rss/kinh-doanh.rss",
+  "https://vietnamnet.vn/rss/kinh-doanh.rss",
   "https://tuoitre.vn/rss/kinh-doanh.rss",
   "https://dantri.com.vn/rss/kinh-doanh.rss",
   "https://thanhnien.vn/rss/kinh-te.rss",
@@ -110,7 +114,7 @@ const KEYWORDS = {
   seriea: ["serie a", "juventus", "inter milan", "ac milan", "napoli", "as roma", "lazio"],
   bundesliga: ["bundesliga", "bayern", "dortmund", "leverkusen"],
   ligue1: ["ligue 1", "psg", "marseille", "monaco", "lyon"],
-  ucl: ["champions league", "cúp c1", "cup c1"],
+  ucl: ["champions league", "cúp c1", "cup c1", "c1 châu âu", "ucl"],
   uel: ["europa league", "cúp c2", "cup c2"],
   uecl: ["conference league", "cúp c3", "cup c3"],
   worldcup: ["world cup"],
@@ -146,6 +150,8 @@ function sourceFromUrl(feedUrl) {
   if (host.includes("tuoitre")) return "Tuổi Trẻ";
   if (host.includes("thanhnien")) return "Thanh Niên";
   if (host.includes("dantri")) return "Dân trí";
+  if (host.includes("vietnamnet")) return "VietNamNet";
+  if (host.includes("vov")) return "VOV";
   if (host.includes("24h")) return "24h";
   if (host.includes("cafef")) return "CafeF";
   return host;
