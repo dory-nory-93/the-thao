@@ -844,7 +844,7 @@ button {
 
       <div class="side-box">
         <div class="side-title">THỊ TRƯỜNG</div>
-        <div class="market-widget" id="marketWidget">
+        <div class="market-widget tradingview-widget-container" id="marketWidget">
           <div class="tradingview-widget-container__widget"></div>
         </div>
         <a class="market-link" href="https://vn.tradingview.com/symbols/HOSE-VNINDEX/"
@@ -1152,6 +1152,13 @@ function renderArticles() {
   displayedArticles = filterArticles();
   visibleCount = 12;
 
+  // Tin lớn ưu tiên bài có ảnh trong 8 tin mới nhất
+  const imageIndex = displayedArticles.slice(0, 8).findIndex(a => a.image);
+  if (imageIndex > 0) {
+    const [withImage] = displayedArticles.splice(imageIndex, 1);
+    displayedArticles.unshift(withImage);
+  }
+
   const articles = displayedArticles;
 
   if (!articles.length) {
@@ -1184,6 +1191,7 @@ function renderHero(articles) {
     <div class="hero">
 
       <a class="hero-main" href="${safeUrl(main.link)}"
+         ${main.image ? `style="background:url(&quot;${safeUrl(main.image)}&quot;) center/cover,linear-gradient(135deg,#263c5b,#101827)"` : ""}
          target="_blank" rel="noopener noreferrer">
 
         <span class="category-label" style="color:#ffb6bd">
