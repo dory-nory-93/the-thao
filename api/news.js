@@ -87,6 +87,10 @@ function cleanText(value = "") {
     .replace(/&#x([0-9a-f]+);/gi, (_, n) =>
       String.fromCodePoint(parseInt(n, 16))
     )
+    // Xóa thẻ HTML lần nữa sau khi giải mã (mô tả của Google News có HTML bị mã hóa)
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
@@ -99,12 +103,7 @@ function getTag(xml, tag) {
   return match ? cleanText(match[1]) : "";
 }
 
-function parseRSS(xml, category) {
-  const blocks =
-    xml.match(/<item(?:\s[^>]*)?>[\s\S]*?<\/item>/gi) || [];
-
-  return blocks.map(item => {
-   // LẤY URL ẢNH TỪ RSS
+// LẤY URL ẢNH TỪ RSS
 function getImageFromRSS(item) {
   const candidates = [];
 
@@ -260,91 +259,58 @@ function uniqueArticles(articles) {
     .sort((a, b) => b.timestamp - a.timestamp);
 }
 
-// KẾT NỐI VÀ LƯU TIN VÀO SUPABASE
+// KẾT NỐI VÀ LƯU TIN VÀO SUPABASE (TÙY CHỌN)
+// Nếu chưa cài SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY trên Vercel
+// thì bỏ qua bước lưu, trang vẫn hiển thị tin bình thường.
+// Chỉ dùng 2 yêu cầu cho mỗi lần lưu (thay vì 2 yêu cầu cho mỗi bài)
+// để API không bị quá thời gian chờ của Vercel.
 async function saveToSupabase(articles) {
   const supabaseUrl = process.env.SUPABASE_URL;
   const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!supabaseUrl || !supabaseKey) {
-    throw new Error("Thiếu cấu hình Supabase trên Vercel");
+    return { enabled: false, saved: 0, skipped: 0 };
   }
 
   const baseUrl = supabaseUrl.replace(/\/$/, "");
-  let saved = 0;
-  let skipped = 0;
-  let failed = 0;
-  let errors = [];
 
-  for (const article of articles) {
-    try {
-      // Kiểm tra bài viết đã tồn tại hay chưa
-      const checkUrl = new URL(
-        `${baseUrl}/rest/v1/articles`
-      );
+  const headers = {
+    "apikey": supabaseKey,
+    "Content-Type": "application/json"
+  };
 
-      checkUrl.searchParams.set("select", "id,image");
-      checkUrl.searchParams.set("link", `eq.${article.link}`);
-      checkUrl.searchParams.set("limit", "1");
-
-      const headers = {
-  "apikey": supabaseKey,
-  "Content-Type": "application/json"
-};
-
-      const checkResponse = await fetch(checkUrl, {
-        method: "GET",
-        headers
-      });
-
-      if (!checkResponse.ok) {
-        throw new Error(
-          `Kiểm tra bài viết thất bại: ${await checkResponse.text()}`
-        );
-      }
-
-      const existing = await checkResponse.json();
-
-     if (existing.length > 0) {
-
-  // Bài cũ chưa có ảnh thì cập nhật ảnh mới
-  if (article.image && !existing[0].image) {
-
-    const updateUrl = new URL(
-      `${baseUrl}/rest/v1/articles`
-    );
-
-    updateUrl.searchParams.set(
-      "link",
-      `eq.${article.link}`
-    );
-
-    const updateResponse = await fetch(updateUrl, {
-      method: "PATCH",
-      headers: {
-        ...headers,
-        "Prefer": "return=minimal"
-      },
-      body: JSON.stringify({
-        image: article.image
-      })
-    });
-
-    if (!updateResponse.ok) {
-      throw new Error(
-        `Cập nhật ảnh thất bại: ${await updateResponse.text()}`
-      );
-    }
-
-    saved++;
-  } else {
-    skipped++;
+  // Khóa kiểu cũ (JWT, bắt đầu bằng "eyJ") cần thêm Authorization
+  if (supabaseKey.startsWith("eyJ")) {
+    headers["Authorization"] = `Bearer ${supabaseKey}`;
   }
 
-  continue;
-}
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
 
-      // Lưu bài viết mới dưới dạng bản nháp
-      const record = {
+  try {
+    // 1. Lấy danh sách link đã lưu gần đây
+    const checkUrl = new URL(`${baseUrl}/rest/v1/articles`);
+    checkUrl.searchParams.set("select", "link");
+    checkUrl.searchParams.set("category", `eq.${articles[0]?.category || ""}`);
+    checkUrl.searchParams.set("order", "id.desc");
+    checkUrl.searchParams.set("limit", "1000");
+
+    const checkResponse = await fetch(checkUrl, {
+      headers,
+      signal: controller.signal
+    });
+
+    if (!checkResponse.ok) {
+      throw new Error(`Đọc Supabase lỗi: ${await checkResponse.text()}`);
+    }
+
+    const existing = new Set(
+      (await checkResponse.json()).map(row => row.link)
+    );
+
+    const newRecords = articles
+      .filter(article => !existing.has(article.link))
+      .map(article => ({
         title: article.title,
         description: article.description,
         content: article.description,
@@ -353,49 +319,52 @@ async function saveToSupabase(articles) {
         image: article.image || null,
         category: article.category,
         status: "draft"
-      };
+      }));
 
-      const insertResponse = await fetch(
-        `${baseUrl}/rest/v1/articles`,
-        {
-          method: "POST",
-          headers: {
-            ...headers,
-            "Prefer": "return=minimal"
-          },
-          body: JSON.stringify(record)
-        }
-      );
+    if (newRecords.length === 0) {
+      return { enabled: true, saved: 0, skipped: articles.length };
+    }
 
-      if (!insertResponse.ok) {
-        throw new Error(
-          `Lưu bài viết thất bại: ${await insertResponse.text()}`
-        );
-      }
+    // 2. Lưu tất cả bài mới trong một lần
+    const insertResponse = await fetch(`${baseUrl}/rest/v1/articles`, {
+      method: "POST",
+      headers: { ...headers, "Prefer": "return=minimal" },
+      body: JSON.stringify(newRecords),
+      signal: controller.signal
+    });
 
-      saved++;
-       } catch (error) {
-      failed++;
+    if (!insertResponse.ok) {
+      throw new Error(`Lưu Supabase lỗi: ${await insertResponse.text()}`);
+    }
 
-      console.error("Supabase save error:", {
-        title: article.title,
-        link: article.link,
-        error: error.message
-      });
+    return {
+      enabled: true,
+      saved: newRecords.length,
+      skipped: articles.length - newRecords.length
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
-      errors.push({
-        title: article.title,
-        error: error.message
-      });
+async function fetchCategory(category, queries) {
+  const results = await Promise.allSettled(
+    queries.map(query => fetchFeed(query, category))
+  );
+
+  const articles = [];
+  let failedFeeds = 0;
+
+  for (const result of results) {
+    if (result.status === "fulfilled") {
+      articles.push(...result.value);
+    } else {
+      failedFeeds++;
+      console.error("RSS error:", result.reason?.message || result.reason);
     }
   }
 
-    return {
-    saved,
-    skipped,
-    failed,
-    errors: errors.slice(0, 5)
-  };
+  return { articles: uniqueArticles(articles), failedFeeds };
 }
 
 export default async function handler(req, res) {
@@ -425,53 +394,31 @@ export default async function handler(req, res) {
 
   const cached = cache.get(category);
 
+  // Tin trong bộ nhớ đệm đã được lưu Supabase rồi, không lưu lại
   if (cached && Date.now() - cached.time < CACHE_TIME) {
-    let saveResult = {
-      saved: 0,
-      skipped: 0,
-      failed: 0
-    };
-
-    try {
-      saveResult = await saveToSupabase(cached.articles);
-    } catch (error) {
-      console.error("Supabase error:", error.message);
-    }
-
     return res.status(200).json({
       success: true,
       category,
       total: cached.articles.length,
       cached: true,
-      supabase: saveResult,
       articles: cached.articles.slice(0, limit)
     });
   }
 
-  const results = await Promise.allSettled(
-    queries.map(query => fetchFeed(query, category))
+  // Ưu tiên tin trong 24-48 giờ qua
+  let { articles: unique, failedFeeds } = await fetchCategory(
+    category,
+    queries.map(query => `${query} when:2d`)
   );
 
-  const articles = [];
-  let failedFeeds = 0;
-
-  for (const result of results) {
-    if (result.status === "fulfilled") {
-      articles.push(...result.value);
-    } else {
-      failedFeeds++;
-      console.error("RSS error:", result.reason);
-    }
+  // Nếu quá ít tin mới thì lấy thêm tin không giới hạn thời gian
+  if (unique.length < 12) {
+    const fallback = await fetchCategory(category, queries);
+    unique = uniqueArticles([...unique, ...fallback.articles]);
+    failedFeeds += fallback.failedFeeds;
   }
 
-  const unique = uniqueArticles(articles);
-
-  let saveResult = {
-    saved: 0,
-    skipped: 0,
-    failed: 0
-  };
-
+  let saveResult = { enabled: false, saved: 0, skipped: 0 };
   let supabaseError = null;
 
   if (unique.length > 0) {
